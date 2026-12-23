@@ -15,9 +15,9 @@ export interface BrandStatus {
   notice?: string;
 }
 
-export const DEFAULT_BRAND: Brand = { name: "OpenMausBot" };
+export const DEFAULT_BRAND: Brand = { name: "AtlasBot", tagline: "Equipas de Agentes IA · AtlasDesk Suite", accent: "#1d4ed8", supportUrl: "https://desk.atlashub.si/saiba-mais" };
 /** The product's name wherever a person reads it. OpenMausBot names only the open-source project and its repository. */
-export const PRODUCT_NAME = "MausBot";
+export const PRODUCT_NAME = "AtlasBot";
 
 let current: BrandStatus = { brand: DEFAULT_BRAND, source: "default", file: "" };
 

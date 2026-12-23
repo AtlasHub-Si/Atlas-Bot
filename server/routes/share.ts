@@ -9,11 +9,11 @@ import { readShareFolder, SHARE_FOLDER_MAX_BYTES, type ShareFolder, type ShareFo
 import type { WireBot, WireGroup } from "../../shared/wire.ts";
 import type { json as sendJson } from "../harness/http.ts";
 import { PackageImportError, importPackageDocument, importTeamManifest, type PackageImportDeps, type PackageImportResult } from "../package-import.ts";
-import { ownerOrAdmin, type RequestAuth } from "../request-auth.ts";
+import { fromPairedDevice, ownerOrAdmin, type RequestAuth } from "../request-auth.ts";
 import type { Routine } from "../routines.ts";
 import { fetchGithubTemplate, GithubTemplateError } from "../share-github.ts";
 import { publishToRepo, readRepoFolder, repoFolder, repoFolderOf, repoName, type GithubConnection } from "../share-github-repo.ts";
-import { cardText, readFolderFromDisk, ShareError, type ShareHost } from "../share.ts";
+import { cardText, creditName, readFolderFromDisk, ShareError, type ShareHost } from "../share.ts";
 import type { TeamTemplates } from "../team-templates.ts";
 import { zipFolder } from "../share-zip.ts";
 import type { BotRecord, GroupRecord } from "../store.ts";
@@ -103,7 +103,7 @@ async function readLink(url: string, readers: ImportReaders): Promise<ShareFolde
 export async function readImport(source: ImportSource, readers: ImportReaders): Promise<ShareFolder> {
   if ("library" in source) {
     if (!readers.library) throw new ShareError(NO_LIBRARY, 404);
-    return readShareFolder(readers.library.files(source.library));
+    return readShareFolder(readers.library.files(source.library), source.library);
   }
   if ("url" in source) return readLink(source.url, readers);
   if ("path" in source) {
@@ -182,9 +182,9 @@ export function createShareRoutes(deps: ShareRouteDeps): RouteHandler {
     const record = host.record(id);
     return Boolean(record) && (record!.botId === undefined || deps.bots(auth).some((bot) => bot.id === record!.botId));
   };
-  const readers = (auth: RequestAuth): ImportReaders => ({
+  const readers = (auth: RequestAuth, paired: boolean): ImportReaders => ({
     localFolders: deps.localFolders, fetchTemplate: deps.fetchTemplate, library: deps.library?.templates ?? null,
-    ...(deps.github ? { github: () => deps.github!(deps.personOf?.(auth) ?? null) } : {}),
+    ...(!paired && deps.github ? { github: () => deps.github!(deps.personOf?.(auth) ?? null) } : {}),
   });
   return async ({ req, res, url, path, method, auth, json, readBody }) => {
     if (method === "GET" && path === "/api/share/library") {
@@ -225,8 +225,10 @@ export function createShareRoutes(deps: ShareRouteDeps): RouteHandler {
     if (method === "POST" && path === "/api/share/import") {
       const source = importSource(await readBody(req, SHARE_FOLDER_MAX_BYTES * 2));
       if (typeof source === "string") return json(res, 400, { error: source });
+      // Security: a paired phone adds a library template or a GitHub link, never a folder of this computer or files it sends.
+      if (fromPairedDevice(req, auth) && ("path" in source || "files" in source)) return json(res, 403, { error: "Choose a folder on your computer." });
       try {
-        const folder = await readImport(source, readers(auth));
+        const folder = await readImport(source, readers(auth, fromPairedDevice(req, auth)));
         if (url.searchParams.get("preview") === "1") return json(res, 200, { details: host.preview(folder) });
         return json(res, 201, addTemplate(folder, await deps.importDeps(auth), deps));
       } catch (error) {
@@ -243,7 +245,11 @@ export function createShareRoutes(deps: ShareRouteDeps): RouteHandler {
         host.delete(id);
         return json(res, 200, { ok: true });
       }
-      if (method === "POST" && m[2] === "/publish") return json(res, 200, await host.publish(id));
+      if (method === "POST" && m[2] === "/publish") {
+        const author = creditName(((await readBody(req)) as { author?: unknown } | null)?.author);
+        if (author === null) return json(res, 400, { error: "Put a name in Published by, not an email address." });
+        return json(res, 200, await host.publish(id, { ...(author === undefined ? {} : { author }), names: [deps.who?.(auth)] }));
+      }
       if (method === "POST" && m[2] === "/library") {
         if (!deps.library) return json(res, 404, { error: NO_LIBRARY });
         if (!ownerOrAdmin(auth)) return json(res, 403, { error: "Only the team's admins add templates to its library." });

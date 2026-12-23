@@ -1,0 +1,65 @@
+name: atlasbot
+
+services:
+  atlasbot:
+    image: ${ATLASBOT_IMAGE:-atlasbot-local:latest}
+    container_name: atlasbot
+    restart: unless-stopped
+    init: true
+    shm_size: 512m
+    networks:
+      - default
+      - gwd_gwd-net
+    volumes:
+      - atlasbot_data:/data
+      - edge:/run/openmausbot
+    environment:
+      OMB_PORT: "8799"
+      OMB_WEBHOOK_PORT: "8800"
+      OMB_TUNNEL_SOCKET: /run/openmausbot/http.sock
+      OMB_WEBHOOK_SOCKET: /run/openmausbot/hooks.sock
+      OMB_SERVER_NAME: ${OMB_SERVER_NAME:-AtlasBot}
+      OMB_PUBLIC_URL: ${OMB_PUBLIC_URL:-https://bot.atlashub.si}
+      OMB_WEBHOOK_PUBLIC_URL: ${OMB_WEBHOOK_PUBLIC_URL:-https://bot.atlashub.si}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_BASE_URL: http://gwd-litellm:4000
+      ANTHROPIC_AUTH_TOKEN: ${OPENAI_API_KEY}
+      ANTHROPIC_MODEL: dahl-1/minimax-m2.7
+      ANTHROPIC_SMALL_FAST_MODEL: nvd-1/nemotron-30b
+      HERMES_HOME: /data/hermes-home
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8799/api/health | grep -q openmausbot"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  atlasbot-edge:
+    image: caddy:2
+    container_name: atlasbot-edge
+    restart: unless-stopped
+    depends_on:
+      atlasbot:
+        condition: service_started
+    networks:
+      - gwd_gwd-net
+    environment:
+      OMB_HTTPS_HOST: ${OMB_HTTPS_HOST:-bot.atlashub.si}
+      OMB_TRUSTED_PROXY_CIDRS: ${OMB_TRUSTED_PROXY_CIDRS:-172.16.0.0/12 10.0.0.0/8 127.0.0.0/8}
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - /opt/atlashub/atlas-bot/deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge:/run/openmausbot
+
+volumes:
+  atlasbot_data:
+  edge:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: mode=1777,size=1m
+
+networks:
+  gwd_gwd-net:
+    external: true

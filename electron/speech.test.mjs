@@ -232,6 +232,9 @@ describe("Windows speech helper", () => {
     expect(session.args.slice(-2)).toEqual(["-EndpointMs", "0"]);
     expect(session.options).toMatchObject({ windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
     expect(session.scriptText).toContain("System.Speech.Recognition.SpeechRecognitionEngine");
+    const onecore = path.join(path.dirname(session.script), "speech-helper-onecore.ps1");
+    expect(session.scriptText).toContain("'speech-helper-onecore.ps1'");
+    expect(readFileSync(onecore, "utf8")).toContain("Windows.Media.SpeechRecognition.SpeechRecognizer");
     expect(speechBusy()).toBe(true);
     say(session, { partial: true, text: "hello" });
     session.proc.stdout.emit("data", `${JSON.stringify({ partial: true, text: "hello there" }).slice(0, 9)}`);
@@ -245,6 +248,7 @@ describe("Windows speech helper", () => {
       { channel: "speech:end", body: { code: 0, reason: "completed" } },
     ]);
     expect(existsSync(session.script)).toBe(false);
+    expect(existsSync(onecore)).toBe(false);
     expect(speechBusy()).toBe(false);
   });
 
@@ -253,6 +257,17 @@ describe("Windows speech helper", () => {
     const session = fixture.launches.at(-1);
     expect(session.args.slice(-2)).toEqual(["-EndpointMs", "900"]);
     expect(session.args).not.toContain("--finish-on-release");
+  });
+
+  it("tells the helper the app's language, and nothing that is not a language tag", async () => {
+    await start({ transcript: () => {}, end: () => {}, replaced: () => {} }, { language: "es" });
+    expect(fixture.launches.at(-1).args.slice(-4)).toEqual(["-EndpointMs", "0", "-Language", "es"]);
+    await start({ transcript: () => {}, end: () => {}, replaced: () => {} }, { language: "pt-br", endpointMs: 900 });
+    expect(fixture.launches.at(-1).args.slice(-4)).toEqual(["-EndpointMs", "900", "-Language", "pt-br"]);
+    for (const language of ["es; Remove-Item C:\\", "-EndpointMs", "", 7]) {
+      await start({ transcript: () => {}, end: () => {}, replaced: () => {} }, { language });
+      expect(fixture.launches.at(-1).args).not.toContain("-Language");
+    }
   });
 
   it("finishes through the helper's input, and a stop ends the helper without a late result", async () => {

@@ -283,6 +283,47 @@ it("T2 parks the root on a credential card and runs it again with the provided l
   expect(f.roots()[0].executions).toBe(2);
 }), hostTimeout(60_000));
 
+it("T2b parks the root when multiple credentials are asked in one turn and resumes the bot on each saved card", () => scenario(async (f) => {
+  f.script(f.clive.id,
+    { key: "C2", match: [SECRET_PROVIDED, "OpenAI API key"], reply: "T2b-DONE: all credentials received." },
+    { key: "C1", match: [SECRET_PROVIDED, "xAI API key"], reply: "T2b-C1-DONE: first credential received, waiting for the rest." },
+    { key: "C0", match: ["T2b-JOB"], steps: [
+      { tool: "request_credential", arguments: { credential_id: "xaiApiKey", reason: "For Grok" } },
+      { tool: "request_credential", arguments: { credential_id: "openaiImageApiKey", reason: "For Images" } },
+    ], reply: "T2b-ASKED: waiting for credentials." });
+  const job = f.clive.activeTaskId;
+  await f.say(f.clive.id, job, "T2b-JOB: need multiple credentials.");
+  await f.final(job, "T2b-ASKED");
+  await expect.poll(() => f.roots()[0]?.status, { timeout: 15_000 }).toBe("needs_input");
+  const cards = (await f.messages(job)).filter((message: any) => message.kind === "secret");
+  expect(cards).toHaveLength(2);
+  const [first, second] = cards;
+  const parked = f.roots()[0];
+  expect(parked.cards).toEqual([first.id, second.id]);
+
+  expect((await f.api("PUT", "/api/config", { xai: { key: "xai-fixture-key" }, imageGen: { key: "openai-fixture-key" } })).status).toBe(200);
+
+  const save1 = await f.api("POST", `/api/bots/${f.clive.id}/secret-cards/${first.id}/provided`, { threadId: job });
+  expect(save1.status).toBe(200);
+  expect(save1.body).toMatchObject({ provided: true, resumed: true });
+  await f.final(job, "T2b-C1-DONE");
+
+  await expect.poll(() => f.roots()[0]?.status, { timeout: 15_000 }).toBe("needs_input");
+  expect(f.roots()[0].cards).toEqual([second.id]);
+
+  const save2 = await f.api("POST", `/api/bots/${f.clive.id}/secret-cards/${second.id}/provided`, { threadId: job });
+  expect(save2.status).toBe(200);
+  expect(save2.body).toMatchObject({ provided: true, resumed: true });
+
+  await f.final(job, "T2b-DONE");
+  await expect.poll(() => f.roots()[0]?.status, { timeout: 15_000 }).toBe("completed");
+  expect(f.roots()[0].executions).toBe(3);
+
+  const finalCards = (await f.messages(job)).filter((message: any) => message.kind === "secret");
+  expect(finalCards.map((m: any) => m.secret?.resumed)).toEqual([true, true]);
+}), hostTimeout(60_000));
+
+
 it("T3 parks the root on connector cards and runs it again once when both connect", async () => {
   const composio = await composioStub();
   try {
@@ -359,6 +400,31 @@ it("T5 reruns a person's cut turn once after a restart, with the restart note fi
   await f.settle(500);
   expect(f.turns(f.clive.id).filter((record: any) => record.planKey === "C-RERUN")).toHaveLength(1);
 }), hostTimeout(90_000));
+
+it("ends a step-capped Bot API call after reporting failure to the caller", async () => {
+  const model = await loopbackModel();
+  try {
+    await scenario(async (f) => {
+      const bot = (await f.cli("new-bot", "--name", "Worker")).bot;
+      const compat = { key: "synthetic-fixture-key", url: model.url, model: "loop-model" };
+      expect((await f.api("PATCH", "/api/config", { openaiCompat: compat })).status).toBe(200);
+      await f.cli("set-model", "--bot", bot.id, "--instance", "openaiCompat", "--model", "loop-model");
+      model.answer(({ lastUser }) => lastUser.includes(STEP_CAP_CONTINUES) ? { say: "Unexpected continuation" } : { call: true });
+      const { url, key } = (await f.api("POST", `/api/bots/${bot.id}/bot-api`, { enabled: true })).body;
+      const response = await fetch(url, {
+        method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ message: "API-LIMIT: build an export", wait: 100 }),
+      });
+      expect(response.status).toBe(502);
+      expect(model.requests.filter(r => r.lastUser.includes("API-LIMIT") && !r.lastUser.includes(STEP_CAP_CONTINUES))).toHaveLength(201);
+      const root = f.roots().find((row: any) => row.assignee.botId === bot.id);
+      expect(f.eventsOf(root.id)).not.toContain("continued");
+      expect(root).toMatchObject({ status: "failed", executions: 1 });
+    });
+  } finally {
+    await model.close();
+  }
+}, hostTimeout(150_000));
 
 it("T6 continues a person's step-capped turn in place on the same root", async () => {
   const model = await loopbackModel();
@@ -448,7 +514,7 @@ itHost("T7 queues a root on the computer seat at the wait ceiling and continues 
     const proc = spawn(process.execPath, ["--import", pathToFileURL(join(ROOT, "server/testing/group-local-vm-hooks.mjs")).href,
       "--import", pathToFileURL(join(ROOT, "server/testing/desktop-parent.mjs")).href, join(ROOT, "server/index.ts")], {
       cwd: ROOT, env: {
-        PATH: dirname(process.execPath), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}), PATH: dirname(process.execPath), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
         HOME: home, USERPROFILE: home, OMB_DATA_DIR: data, APPDATA: join(home, "appdata"), LOCALAPPDATA: join(home, "localappdata"),
         TEMP: home, TMP: home, TMPDIR: home, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1), OMB_STATIC_DIR: ui, OMB_TEST_VM_STATE: stateFile,
         OMB_TEST_DESKTOP_CUA_CONNECTION: join(home, "user-data", "cua-connection.json"), OMB_COMPUTER_CALL_WAIT_MS: "4000", OMB_COMPUTER_CALL_ACT_WITHIN_MS: "1000",

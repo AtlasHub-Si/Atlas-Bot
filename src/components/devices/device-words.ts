@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import { lastSeen } from "@/lib/pairing-time";
 import type { Device, DeviceGroup, DeviceKind, DeviceRoute, PrivateNetwork, PrivateNetworkState } from "@/lib/devices";
 import { productName } from "@/lib/brand";
+import { REACH_SHORT } from "@/lib/place-reach";
 
 export const KIND_ICON: Record<DeviceKind, LucideIcon> = { laptop: Laptop, desktop: Monitor, server: Server, cloud: Cloud, phone: Smartphone, vm: Box };
 
@@ -33,11 +34,14 @@ export const groupLabel = (group: DeviceGroup): string => t(GROUP[group]);
 /** One short line: how it is, or the one thing it needs. */
 export function statusText(device: Device, now = Date.now()): string {
   if (device.here) return t("devicesPage.status.online");
+  if (device.tailnetMismatch) return t("devicesPage.status.otherTailnet", { tailnet: device.tailnetMismatch.targetTailnet });
+  if (device.reach && device.reach !== "needs-update") return t(REACH_SHORT[device.reach], { app: productName() });
   if (device.note === "update") return t("devicesPage.note.updateReady");
   if (device.note === "signed-out") return t("devicesPage.note.signedOut");
   if (device.note === "insecure") return t("devicesPage.note.insecure");
   if (device.note === "unreachable") return t("devicesPage.note.unreachable");
   if (device.note === "reconnecting") return t("devicesPage.note.reconnecting");
+  if (device.note === "connecting") return t("devicesPage.note.connecting");
   if (device.note === "no-way-in") return t("devicesPage.note.noWayOn");
   if (device.kind === "vm") return device.desktop ? t(DESKTOP[device.desktop]) : "";
   if (device.status === "online") return t("devicesPage.status.online");
@@ -54,7 +58,7 @@ const DESKTOP: Record<NonNullable<Device["desktop"]>, LocaleKey> = {
 const NETWORK_SHORT: Record<PrivateNetworkState, LocaleKey> = {
   unknown: "devicesPage.network.short.unknown", "not-installed": "devicesPage.network.short.notInstalled", "no-cli": "devicesPage.network.short.noCli",
   "signed-out": "devicesPage.network.short.signedOut", "not-running": "devicesPage.network.short.notRunning", "needs-approval": "devicesPage.network.short.needsApproval",
-  "needs-permission": "devicesPage.network.short.needsPermission", magicdns: "devicesPage.network.short.magicdns", ready: "devicesPage.network.short.ready",
+  "needs-permission": "devicesPage.network.short.needsPermission", magicdns: "devicesPage.network.short.magicdns", "custom-name": "devicesPage.network.short.customName", ready: "devicesPage.network.short.ready",
 };
 /** Two or three words for the map. */
 export const networkShort = (network: PrivateNetwork): string => (network.state === "ready" && !network.shared ? t("devicesPage.network.short.computersOff") : t(NETWORK_SHORT[network.state]));
@@ -77,6 +81,7 @@ export function networkLine(network: PrivateNetwork): string {
     case "needs-approval": return t("devicesPage.network.line.needsApproval");
     case "needs-permission": return t("remote.tailscale.needsPermission", { app: productName() });
     case "magicdns": return t("devicesPage.network.line.magicdns");
+    case "custom-name": return `${t("remote.tailscale.customName")} ${t("remote.tailscale.customNameDetail")}`;
     case "ready": return t(network.shared ? "devicesPage.network.line.readyAs" : "devicesPage.network.line.onFor", { name: shortName(network.name) });
   }
 }

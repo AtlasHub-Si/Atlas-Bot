@@ -1,4 +1,6 @@
 # Windows dictation through the speech recognizer built into Windows (System.Speech): on this computer, offline, no key.
+# A display language with no desktop recognizer tries speech-helper-windows-onecore.ps1 first: the newer Windows speech,
+# which works only when Windows' online speech recognition setting is on (Windows then sends the audio to Microsoft).
 # Same output as speech-helper.swift, one JSON object per line on stdout:
 #   {"partial":true,"text":"..."}   while recognizing
 #   {"partial":false,"text":"..."}  final result, then exit 0
@@ -6,7 +8,9 @@
 # Commands arrive on stdin, one per line: "finish" ends the audio and sends the final result. stdin closing because the
 # app is gone exits at once without one; the app stops a session by ending this process.
 # -EndpointMs N finishes after N milliseconds without a changed transcript (calls); dictation leaves it 0.
-param([int]$EndpointMs = 0)
+# -Language is the app's own language setting ("es", "pt-br"): it is listened for instead of the display language, and
+# with no recognizer for it the helper says so instead of listening in another language.
+param([int]$EndpointMs = 0, [string]$Language = '')
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -24,22 +28,51 @@ function Join-Text($left, $right) {
 
 try {
   Add-Type -AssemblyName System.Speech
-  $installed = @([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers())
 } catch {
   Send-Line @{ error = 'speech-unavailable' }
   exit 1
 }
-if ($installed.Count -eq 0) {
-  Send-Line @{ error = 'speech-language-missing' }
-  exit 1
+# Throws (NullReferenceException) instead of returning an empty list when no desktop recognizer is registered, as
+# for languages Windows only covers with its newer speech packs (Portuguese (Brazil)).
+try {
+  $installed = @([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers())
+} catch {
+  $installed = @()
 }
-# The person's display language first, then the same language in another region, then any installed recognizer.
-$culture = [System.Globalization.CultureInfo]::CurrentUICulture
-$recognizer = $installed | Where-Object { $_.Culture.Name -eq $culture.Name } | Select-Object -First 1
+# The chosen language exactly first, then the same language in another region; $null when none is installed.
+function Select-Recognizer($installed, [string]$name) {
+  $exact = @($installed | Where-Object { $_.Culture.Name -eq $name })
+  if ($exact.Count) { return $exact[0] }
+  $base = ($name -split '-')[0]
+  $same = @($installed | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq $base })
+  if ($same.Count) { return $same[0] }
+  return $null
+}
+
+# The app's language, else the person's display language; then the newer Windows speech; then, only when the app has
+# no language of its own, any installed recognizer.
+$name = if ($Language) { $Language } else { [System.Globalization.CultureInfo]::CurrentUICulture.Name }
+$recognizer = Select-Recognizer $installed $name
 if (-not $recognizer) {
-  $recognizer = $installed | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq $culture.TwoLetterISOLanguageName } | Select-Object -First 1
+  # Exit code 3: the newer speech cannot listen either and wrote nothing.
+  $onecore = Join-Path $PSScriptRoot 'speech-helper-onecore.ps1'
+  if (Test-Path -LiteralPath $onecore) {
+    $pass = @{ EndpointMs = $EndpointMs }
+    if ($Language) { $pass.Language = $Language }
+    try {
+      & $onecore @pass
+    } catch {
+      Send-Line @{ error = 'helper-exited' }
+      exit 1
+    }
+    if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }
+  }
+  if ($Language -or $installed.Count -eq 0) {
+    Send-Line @{ error = 'speech-language-missing' }
+    exit 1
+  }
+  $recognizer = $installed[0]
 }
-if (-not $recognizer) { $recognizer = $installed[0] }
 
 try {
   $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($recognizer)

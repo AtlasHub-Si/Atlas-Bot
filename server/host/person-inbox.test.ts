@@ -193,6 +193,8 @@ describe("finished work in a person's inbox", () => {
     f.team.inbox.markRead(person, row.id);
     expect(f.team.inbox.view(person)!.rows[0]!.tab).toBe("done");
     expect(f.team.inbox.view(person)!.rows.filter((one) => one.tab === "info"), "the inbox holds only what needs them").toEqual([]);
+    expect(f.team.inbox.markRead(person, row.id, false), "made new again").toBe(true);
+    expect(f.team.inbox.view(person)!.rows[0]).toMatchObject({ tab: "info", unread: true });
   });
 
   it("points the line at the message it came from, so a client can open the conversation there", () => {
@@ -231,6 +233,19 @@ describe("what still waits on the person", () => {
     expect(f.team.inbox.wire(inbox)).toEqual({ inbox: true, inboxChangedAt: expect.any(Number) });
     expect(f.lines(inbox).map((row) => row.card)).toEqual([expect.objectContaining({ answered: "allow" }), expect.objectContaining({ dismissed: true })]);
     expect(f.team.inbox.wire("rep-shared"), "only the inbox says it is one").toEqual({});
+  });
+
+  it("sends an answer to the conversation whose ask is still open when one request reached two", () => {
+    const f = fixture();
+    const settled = asked(f, "rep-shared", "req-1");
+    asked(f, "rep-weekly", "req-1");
+    asked(f, "rep-q4", "req-2");
+    const inbox = f.inboxOf(BEN).threadId;
+    expect(f.team.inbox.openAsks(inbox)).toBe(3);
+    f.store.patchMessage("rep-shared", settled.id, { card: { ...card("req-1"), answered: "unavailable", dismissed: true } });
+    expect(f.team.inbox.openAsks(inbox), "the settled copy waits no longer; the rest still do").toBe(2);
+    expect(f.team.inbox.answeredIn(inbox, "req-1"), "the answer goes where the ask is still open").toBe("rep-weekly");
+    expect(f.team.inbox.answeredIn(inbox, "req-2"), "a different pending ask still waits").toBe("rep-q4");
   });
 
   it("never counts what is only news: a message, a routine's report or a failure", () => {
@@ -389,5 +404,19 @@ describe("what a confined conversation says", () => {
     expect(f.team.route(question)).toEqual({ ...question, forPerson: key(BEN.email) });
     expect(f.notified).toEqual([]);
     expect(f.team.needsYou(session(BEN.email))).toEqual([]);
+  });
+});
+
+describe("why a line is here", () => {
+  it("follows what a kept line says now: a share, then a message in the same conversation", () => {
+    const f = fixture();
+    const person = key(BEN.email);
+    const line = { kind: "message" as const, from: { name: "Cleo", email: CLEO.email }, origin: { botId: "scout", threadId: "scout-main" }, title: "Cleo", notify: "mention" as const };
+    expect(f.team.inbox.keepOne(person, { ...line, reason: "shared", text: "Cleo shared “Launch” with you." })?.created).toBe(true);
+    expect(f.team.inbox.view(person)!.rows).toEqual([expect.objectContaining({ reason: "shared" })]);
+    expect(f.team.inbox.keepOne(person, { ...line, text: "Cleo wrote in “Launch”." })?.created).toBe(false);
+    const [row] = f.team.inbox.view(person)!.rows;
+    expect(row).toMatchObject({ text: "Cleo wrote in “Launch”." });
+    expect(row!.reason).toBeUndefined();
   });
 });

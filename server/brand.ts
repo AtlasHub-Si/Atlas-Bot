@@ -38,9 +38,9 @@ export const brandSchema = z
 
 export type Brand = z.infer<typeof brandSchema>;
 
-export const DEFAULT_BRAND: Brand = { name: "OpenMausBot" };
+export const DEFAULT_BRAND: Brand = { name: "AtlasBot", accent: "#1d4ed8", tagline: "Equipas de Agentes IA · AtlasDesk Suite", supportUrl: "https://desk.atlashub.si/saiba-mais" };
 /** The product's name wherever a person reads it. OpenMausBot names only the open-source project and its repository. */
-export const PRODUCT_NAME = "MausBot";
+export const PRODUCT_NAME = "AtlasBot";
 
 export interface BrandStatus {
   brand: Brand;

@@ -2,19 +2,23 @@
 // conversations at work, with the pin that keeps them open in the sidebar.
 import { Pin, PinOff } from "lucide-react";
 import type { InboxView } from "../../../shared/inbox";
+import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import type { WorkStatus } from "@/lib/room-work";
 import { roomFeedEnabled } from "@/lib/feature-flags";
 import { roomFeedShows } from "@/lib/room-feed";
 import { type AppState } from "@/state/store";
 import { sameJson } from "@/state/same-json";
 import { useStoreSelector } from "@/state/store-select";
 import { useTeamPeople } from "@/state/team-people";
-import { AttentionThreadRows, crossBotAttentionThreads, type AttentionThread, type OpenThread } from "../SidebarBotActivity";
+import { AttentionThreadRows, crossBotAttentionThreads, type AttentionThread, type BotFace, type OpenThread } from "../SidebarBotActivity";
 import { NeedsYouLine } from "../TeamOwner";
 import { setAttentionPinned, useAttentionPinned } from "./attention-pinned";
 import { closeInbox } from "@/state/inbox";
+import { NEEDS_YOU_CARD, needsYouPulse } from "./InboxGroups";
 import { inboxFixes } from "./inbox-view";
 import { useInboxJump } from "./use-inbox-actions";
+import { matchesThreadFilter, type ThreadFilter } from "./thread-filter";
 
 /** The conversations this list shows: the work in progress — at work, waiting on a teammate or on the person, or
  * finished but still unread. A conversation the person has read leaves for the finished list below, so the two lists
@@ -65,33 +69,43 @@ export function unreadConversations(entries: readonly AttentionThread[], view?: 
   return entries.filter((entry) => entry.task.unread === true && !lined.has(entry.task.threadId)).length;
 }
 
-export function InboxActive({ view, current, exclude }: {
+export function InboxActive({ view, current, exclude, faces, filter = {}, work, pin = true, className = "mx-1.5 mb-2" }: {
   view: InboxView | null; current?: OpenThread;
+  /** Each work thread's status, by thread (use-room-work.ts). */
+  work?: ReadonlyMap<string, WorkStatus>;
+  /** The bots' pictures, from botFaces: each row leads with its own. */
+  faces: readonly BotFace[];
   /** Conversations the pinned section at the top already shows: these lists leave them out so none appears twice. */
   exclude?: ReadonlySet<string>;
+  /** The bot and status the person picked above the lists. */
+  filter?: ThreadFilter;
+  /** Offer the pin that keeps these conversations in the sidebar; without it the card shows only while it has rows. */
+  pin?: boolean;
+  className?: string;
 }) {
   const jump = useInboxJump();
   const team = useTeamPeople();
   const pinned = useAttentionPinned();
-  const entries = useStoreSelector((state) => inboxAttentionEntries(state, view).filter((entry) => !exclude?.has(entry.task.threadId)), sameJson);
+  const entries = useStoreSelector((state) => inboxAttentionEntries(state, view)
+    .filter((entry) => !exclude?.has(entry.task.threadId) && matchesThreadFilter(entry, filter)), sameJson);
   const fixes = inboxFixes(team?.needsYou, view);
   return (
     <>
       {fixes.length > 0 && (
-        <section data-inbox-fixes className="border-t border-hairline/40 px-1.5 py-1.5">
+        <section data-inbox-fixes data-inbox-pulse="" className={cn(className, NEEDS_YOU_CARD)}>
+          {needsYouPulse}
           {fixes.map((item) => <NeedsYouLine key={`${item.kind}:${item.id}`} item={item} onOpened={closeInbox} />)}
         </section>
       )}
-      {(entries.length > 0 || pinned) && (
-        <section data-inbox-active aria-label={t("attention.title")} className="border-t border-hairline/40 px-1.5 py-1.5">
-          <div className="flex items-center gap-1 px-2 py-0.5">
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink-secondary">{t("attention.title")}</span>
+      {(entries.length > 0 || (pin && pinned)) && (
+        <section data-inbox-active aria-label={t("attention.title")} className={cn(className, "rounded-2xl bg-warning/[0.07] p-1")}>
+          {pin && <div className="flex justify-end px-1">
             <button type="button" data-inbox-pin onClick={() => setAttentionPinned(!pinned)} aria-label={t(pinned ? "attention.unpin" : "attention.pin")} title={t(pinned ? "attention.unpin" : "attention.pin")}
               className="flex size-6 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
               {pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
             </button>
-          </div>
-          <AttentionThreadRows inset entries={entries} unreadDot current={current} onJump={jump} />
+          </div>}
+          <AttentionThreadRows inset entries={entries} faces={faces} unreadDot current={current} onJump={jump} work={work} />
         </section>
       )}
     </>

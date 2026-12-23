@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const sounds = vi.hoisted(() => ({ enabled: true, finished: true }));
+const sounds = vi.hoisted(() => ({ enabled: true, finished: true, reports: true }));
 vi.mock("./notification-preferences", () => ({
   notificationSoundsEnabled: () => sounds.enabled,
   finishedNotificationsEnabled: () => sounds.finished,
+  reportNotificationsEnabled: () => sounds.reports,
 }));
 
 import { setLocale } from "./i18n";
@@ -44,6 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sounds.enabled = true;
   sounds.finished = true;
+  sounds.reports = true;
 });
 
 describe("desktop notifications", () => {
@@ -86,6 +88,20 @@ describe("desktop notifications", () => {
     expect(notices).toHaveLength(3);
   });
 
+  it("keeps scheduled reports on their own switch, apart from chat replies", () => {
+    const { notices } = installNotification("granted");
+    const report: NotifyFrame = { ...frame, routine: true, title: "Maus finished: Daily digest" };
+    sounds.finished = false;
+    showNotification(frame, vi.fn());
+    showNotification(report, vi.fn());
+    expect(notices.map((notice) => notice.title)).toEqual([report.title]);
+    sounds.finished = true;
+    sounds.reports = false;
+    showNotification(frame, vi.fn());
+    showNotification(report, vi.fn());
+    expect(notices.map((notice) => notice.title)).toEqual([report.title, frame.title]);
+  });
+
   it("shows a notification after permission is granted", () => {
     const { notices } = installNotification("granted");
     showNotification(frame, vi.fn());
@@ -114,6 +130,12 @@ describe("desktop notifications", () => {
     const { notices } = installNotification("granted");
     showNotification({ ...frame, body: "**Facture reçue** — [voir](https://example.com)" }, vi.fn());
     expect(notices[0]?.options?.body).toBe("Facture reçue — voir");
+  });
+
+  it("keeps literal backticks and markup in a notification's code span", () => {
+    const { notices } = installNotification("granted");
+    showNotification({ ...frame, body: "Use ``**value** ` [name](target)`` now" }, vi.fn());
+    expect(notices[0]?.options?.body).toBe("Use **value** ` [name](target) now");
   });
 
   it("still alerts a focused app when another task is visible", () => {

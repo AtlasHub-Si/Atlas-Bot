@@ -1,37 +1,27 @@
-# AtlasBot — Personal & Professional AI
+# AtlasBot — Equipas IA (AtlasDesk Suite)
 
-[![AtlasHub](https://img.shields.io/badge/AtlasHub-Galaxy-13283e)](https://atlashub.si) [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE) [![Status](https://img.shields.io/badge/Status-Validation-yellow)](https://github.com/AtlasHub-Si/Atlas-Bot/issues)
+[![AtlasHub](https://img.shields.io/badge/AtlasHub-AtlasCore-13283e)](https://atlashub.si) [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE) [![Upstream](https://img.shields.io/badge/OpenMausBot-v0.1.215-blue)](https://github.com/milind-soni/OpenMausBot/releases/tag/v0.1.215)
 
-**Your own AI team. Your tools. Your intelligence.**
+**Equipas internas de agentes IA da organização AtlasCore (parte do AtlasDesk Suite).**
 
-AtlasBot is the accessible agent experience of AtlasHub: personal assistants, professional teams, conversational work, tools, skills, routines and computer use. This repository contains the OpenMausBot-based candidate, approved for technical evaluation, not yet an official AtlasBot release.
+Fork de [`milind-soni/OpenMausBot`](https://github.com/milind-soni/OpenMausBot) (Apache-2.0), sincronizado com a versão estável **`v0.1.215`** preservando o branding AtlasBot, silenciamento de anúncios remotos e configuração de deploy em `deploy/atlas-core/`.
 
-## Product boundaries
+## Fronteiras operacionais (AC-ORG-001)
 
-- Personal conversations and routines belong to AtlasBot.
-- Enterprise projects, budgets, approvals and accountable assignments belong to AtlasHQ (Paperclip-based).
-- AtlasCortex provides scoped persistent knowledge; AtlasInfra supplies approved models, credentials and computing; AtlasWorkforce provides portable teams.
-- A mission transferred to AtlasHQ has one execution owner, not two independent schedulers.
+- **AtlasBot** coordena os agentes internos da organização (Chefe de Gabinete, Direção Executiva, Customer Ops/Growth, Radar/Inteligência/Editorial).
+- **AtlasDesk CRM (DeskcommCRM)** opera os agentes nativos de atendimento ao público (Concierge / WhatsApp / omnichannel).
+- **AtlasCodex / GBrain** fornece memória institucional dedicada e isolada via MCP.
+- **Paperclip** está fora do caminho crítico nesta fase.
+- Nenhum agente de comunicação ou atendimento tem acesso direto a bases financeiras, chaves privadas, credenciais de providers ou movimentação autónoma de fundos.
 
-```mermaid
-flowchart LR
-  U[User] --> B[AtlasBot]
-  B --> R[Approved runtimes]
-  B -. governed handoff .-> H[AtlasHQ]
-  B -. scoped knowledge .-> C[AtlasCortex]
-  R -. model access .-> I[AtlasInfra]
-```
+## Deploy e rollback
 
-## Adoption gate
+Ver `deploy/atlas-core/docker-compose.yml`, `deploy/atlas-core/.env.example` e `deploy/atlas-core/update.sh`.
+Segredos e ficheiros `.env` permanecem exclusivamente fora do repositório.
 
-Validate desktop and VPS, persistent sessions, native/remote computer use, routines, tool approvals, Hermes and gateway integration, tenant isolation, Cortex access, and reproducible packaging. Audit telemetry, branding, updater, cloud services, provider terms and third-party notices before distributing Atlas-branded builds. Do not treat upstream downloads as Atlas releases.
+## Referência upstream
 
-## Engineering reference
-
-Upstream: [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot) (Apache 2.0). See [self-hosting](docs/self-hosting.md), [MCP](docs/mcp-server.md), [headless CLI](docs/headless-cli.md), and [upstream README](https://github.com/milind-soni/OpenMausBot/blob/main/README.md). Original notices and attribution remain in force.
-
-This repository is a validation baseline. No production availability, compatibility or commercial service is implied.
+Upstream: [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot) (Apache 2.0). Consulte [self-hosting](docs/self-hosting.md), [MCP](docs/mcp-server.md) e [headless CLI](docs/headless-cli.md).
 
 ---
-**AtlasHub · Augmented Enterprise · Unified Intelligence** | [Official website](https://atlashub.si) · [Atlas Galaxy](https://github.com/AtlasHub-Si/AtlasHub-Command-Center)
-London · Lisbon · Goiânia | AtlasGlobal Tech LTD · AtlasHub Brasil
+**AtlasHub · AtlasCore · AtlasDesk Suite** | Avisos e licenças originais Apache-2.0 preservados.
